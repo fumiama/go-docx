@@ -48,11 +48,29 @@ func (t *Table) String() string {
 	for _, r := range t.TableRows {
 		sb.WriteString("\n|")
 		for _, c := range r.TableCells {
-			if len(c.Paragraphs) > 0 && len(c.Paragraphs[0].Children) > 0 {
-				sb.WriteByte(' ')
-				sb.WriteString(c.Paragraphs[0].String())
-			} else {
-				sb.WriteString("       ")
+			sb.WriteByte(' ')
+			// Preserve the first paragraph's spacing if the entire cell is empty.
+			empty := "      "
+			wroteText := false
+			for i, p := range c.Paragraphs {
+				if p == nil || len(p.Children) == 0 {
+					continue
+				}
+				text, hasContent := p.render()
+				if !hasContent {
+					if i == 0 {
+						empty = text
+					}
+					continue
+				}
+				if wroteText {
+					sb.WriteString(" / ")
+				}
+				sb.WriteString(text)
+				wroteText = true
+			}
+			if !wroteText {
+				sb.WriteString(empty)
 			}
 			sb.WriteString(" |")
 		}
