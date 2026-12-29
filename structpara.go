@@ -192,6 +192,12 @@ type Paragraph struct {
 }
 
 func (p *Paragraph) String() string {
+	text, _ := p.render()
+	return text
+}
+
+// render reports whether the paragraph wrote anything beyond its list indentation.
+func (p *Paragraph) render() (string, bool) {
 	sb := strings.Builder{}
 	if p.Properties != nil && p.Properties.NumProperties != nil && p.Properties.NumProperties.Ilvl != nil {
 		indent, err := strconv.Atoi(p.Properties.NumProperties.Ilvl.Val)
@@ -199,20 +205,20 @@ func (p *Paragraph) String() string {
 			sb.WriteString(strings.Repeat(" ", indent*2))
 		}
 	}
+	indentLen := sb.Len()
 	for _, c := range p.Children {
 		switch o := c.(type) {
 		case *Hyperlink:
-			id := o.ID
-			text := o.Run.InstrText
-			link, err := p.file.ReferTarget(id)
-			sb.WriteString("[")
-			sb.WriteString(text)
-			sb.WriteString("](")
-			if err != nil {
-				sb.WriteString(id)
-			} else {
-				sb.WriteString(link)
+			target := o.ID
+			if p.file != nil {
+				if link, err := p.file.ReferTarget(o.ID); err == nil {
+					target = link
+				}
 			}
+			sb.WriteString("[")
+			sb.WriteString(o.Run.InstrText)
+			sb.WriteString("](")
+			sb.WriteString(target)
 			sb.WriteByte(')')
 		case *Run:
 			for _, c := range o.Children {
@@ -238,7 +244,7 @@ func (p *Paragraph) String() string {
 			continue
 		}
 	}
-	return sb.String()
+	return sb.String(), sb.Len() > indentLen
 }
 
 // UnmarshalXML ...

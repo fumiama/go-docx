@@ -111,3 +111,77 @@ func TestTableStructure(t *testing.T) {
 		t.Fail()
 	}
 }
+
+func TestTableStringParagraphs(t *testing.T) {
+	table := New().AddTable(2, 2, 0, nil)
+	first := table.TableRows[0].TableCells
+	first[0].AddParagraph().AddText("Alpha")
+	first[0].AddParagraph().AddText("Beta")
+	first[1].AddParagraph()
+	first[1].AddParagraph().AddText("中文")
+
+	second := table.TableRows[1].TableCells
+	second[0].AddParagraph().AddText("A")
+	second[0].AddParagraph()
+	second[0].AddParagraph().AddText("")
+	second[0].AddParagraph().AddText("B")
+	second[0].AddParagraph()
+	second[1].AddParagraph().AddText("Only")
+
+	want := "|  :----: | :----: |\n| Alpha / Beta | 中文 |\n| A / B | Only |"
+	if got := table.String(); got != want {
+		t.Fatalf("Table.String() = %q, want %q", got, want)
+	}
+}
+
+func TestTableStringEmptyCells(t *testing.T) {
+	table := New().AddTable(1, 3, 0, nil)
+	cells := table.TableRows[0].TableCells
+	cells[1].AddParagraph()
+	cells[1].AddParagraph()
+	cells[2].AddParagraph().AddText("")
+
+	want := "|  :----: | :----: | :----: |\n|        |        |  |"
+	if got := table.String(); got != want {
+		t.Fatalf("Table.String() = %q, want %q", got, want)
+	}
+}
+
+func TestTableStringListIndent(t *testing.T) {
+	table := New().AddTable(1, 1, 0, nil)
+	cell := table.TableRows[0].TableCells[0]
+	cell.AddParagraph().AddText("A")
+	empty := cell.AddParagraph().NumPr("1", "1")
+	empty.AddText("").Bold()
+	cell.AddParagraph().AddText("  ")
+	cell.AddParagraph().AddText("\t\n")
+	cell.AddParagraph().NumPr("1", "1").AddText("B")
+
+	if got := empty.String(); got != "  " {
+		t.Fatalf("numbered paragraph = %q, want only its indentation", got)
+	}
+	want := "|  :----: |\n| A / " + "  " + " / \t\n /   B |"
+	if got := table.String(); got != want {
+		t.Fatalf("Table.String() = %q, want %q", got, want)
+	}
+}
+
+func TestTableStringStandaloneLink(t *testing.T) {
+	table := New().AddTable(1, 1, 0, nil)
+	cell := table.TableRows[0].TableCells[0]
+	cell.AddParagraph().AddText("See")
+	link := cell.AddParagraph().AddLink("note", "#note")
+
+	data, err := xml.Marshal(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Table
+	if err := xml.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	want := "|  :----: |\n| See / [note](" + link.ID + ") |"
+	if got := decoded.String(); got != want {
+		t.Fatalf("Table.String() = %q, want %q", got, want)
+	}
+}
