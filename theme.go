@@ -26,6 +26,11 @@ import (
 
 // UseTemplate will replace template files
 func (f *Docx) UseTemplate(template string, tmpfslst []string, tmplfs fs.FS) *Docx {
+	// The replacement package may omit or reuse header and footer parts.
+	// Keep the section boundaries without restoring the old references.
+	for _, section := range f.sections {
+		section.Refs = nil
+	}
 	f.template = template
 	f.tmplfs = tmplfs
 	f.tmpfslst = tmpfslst

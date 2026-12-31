@@ -38,6 +38,10 @@ type Docx struct {
 
 	docRelation Relationships // docRelation is word/_rels/document.xml.rels
 
+	// Section references belong to this package. Copying a Body or its
+	// items must not transfer their IDs to another relationship table.
+	sections map[interface{}]*sectionXML
+
 	media        []Media
 	mediaNameIdx map[string]int
 

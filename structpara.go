@@ -49,7 +49,16 @@ type ParagraphProperties struct {
 }
 
 // UnmarshalXML ...
-func (p *ParagraphProperties) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+func (p *ParagraphProperties) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	return (&paragraphPropertiesXML{ParagraphProperties: p}).UnmarshalXML(d, start)
+}
+
+type paragraphPropertiesXML struct {
+	*ParagraphProperties
+	Section *sectionXML
+}
+
+func (p *paragraphPropertiesXML) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 	for {
 		t, err := d.Token()
 		if err == io.EOF {
@@ -60,6 +69,17 @@ func (p *ParagraphProperties) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) e
 		}
 		if tt, ok := t.(xml.StartElement); ok {
 			switch tt.Name.Local {
+			case "sectPr":
+				if tt.Name.Space != XMLNS_W {
+					if err = d.Skip(); err != nil {
+						return err
+					}
+					continue
+				}
+				p.Section = new(sectionXML)
+				if err = d.DecodeElement(p.Section, &tt); err != nil {
+					return err
+				}
 			case "tabs":
 				var value Tabs
 				err = d.DecodeElement(&value, &tt)
@@ -242,7 +262,16 @@ func (p *Paragraph) String() string {
 }
 
 // UnmarshalXML ...
-func (p *Paragraph) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+func (p *Paragraph) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	return (&paragraphReader{Paragraph: p}).UnmarshalXML(d, start)
+}
+
+type paragraphReader struct {
+	*Paragraph
+	section *sectionXML
+}
+
+func (p *paragraphReader) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 	/*for _, attr := range start.Attr {
 		switch attr.Name.Local {
 		case "rsidR":
@@ -301,11 +330,13 @@ func (p *Paragraph) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 				elem = &value
 			case "pPr":
 				var value ParagraphProperties
-				err = d.DecodeElement(&value, &tt)
+				reader := paragraphPropertiesXML{ParagraphProperties: &value}
+				err = d.DecodeElement(&reader, &tt)
 				if err != nil && !strings.HasPrefix(err.Error(), "expected") {
 					return err
 				}
 				p.Properties = &value
+				p.section = reader.Section
 				continue
 			default:
 				err = d.Skip() // skip unsupported tags
