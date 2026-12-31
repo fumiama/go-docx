@@ -62,7 +62,90 @@ type DocGrid struct {
 }
 
 // UnmarshalXML ...
-func (sect *SectPr) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+func (sect *SectPr) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	return (&sectionXML{final: sect}).UnmarshalXML(d, start)
+}
+
+// Keep the document's public SectPr and ParagraphProperties types unchanged.
+// A paragraph section may use units such as "210mm" rather than integer twips.
+type sectionXML struct {
+	XMLName xml.Name `xml:"w:sectPr"`
+	Refs    []sectionElement
+	Type    *sectionElement
+	PgSz    interface{} `xml:"w:pgSz,omitempty"`
+	PgMar   interface{} `xml:"w:pgMar,omitempty"`
+	Cols    interface{} `xml:"w:cols,omitempty"`
+	TitlePg *sectionElement
+	DocGrid interface{} `xml:"w:docGrid,omitempty"`
+	final   *SectPr
+}
+
+type sectionElement struct {
+	XMLName xml.Name
+	Attr    []xml.Attr `xml:",any,attr"`
+	Columns []sectionElement
+}
+
+// Use the document's prefixes even when the source used aliases. Only
+// relationship IDs and WordprocessingML attributes belong on these elements.
+func (v *sectionElement) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	v.XMLName.Local = "w:" + start.Name.Local
+	for _, attr := range start.Attr {
+		switch {
+		case attr.Name.Space == XMLNS_W:
+			attr.Name = xml.Name{Local: "w:" + attr.Name.Local}
+		case attr.Name.Space == XMLNS_R && attr.Name.Local == "id" &&
+			(start.Name.Local == "headerReference" || start.Name.Local == "footerReference"):
+			attr.Name = xml.Name{Local: "r:id"}
+		default:
+			continue
+		}
+		v.Attr = append(v.Attr, attr)
+	}
+	if start.Name.Local != "cols" {
+		return d.Skip()
+	}
+	var children struct {
+		Columns []sectionElement `xml:"http://schemas.openxmlformats.org/wordprocessingml/2006/main col"`
+	}
+	if err := d.DecodeElement(&children, &start); err != nil {
+		return err
+	}
+	v.Columns = children.Columns
+	return nil
+}
+
+func (section *sectionXML) readProperty(d *xml.Decoder, start xml.StartElement) error {
+	if start.Name.Space != XMLNS_W {
+		return d.Skip()
+	}
+	var value sectionElement
+	if err := d.DecodeElement(&value, &start); err != nil {
+		return err
+	}
+	switch start.Name.Local {
+	case "headerReference", "footerReference":
+		if getAtt(value.Attr, "w:type") != "" && getAtt(value.Attr, "r:id") != "" {
+			section.Refs = append(section.Refs, value)
+		}
+	case "type":
+		section.Type = &value
+	case "titlePg":
+		section.TitlePg = &value
+	case "pgSz":
+		section.PgSz = &value
+	case "pgMar":
+		section.PgMar = &value
+	case "cols":
+		section.Cols = &value
+	case "docGrid":
+		section.DocGrid = &value
+	}
+	return nil
+}
+
+func (section *sectionXML) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+	sect := section.final
 	for {
 		t, err := d.Token()
 		if err == io.EOF {
@@ -72,6 +155,13 @@ func (sect *SectPr) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 			return err
 		}
 		if tt, ok := t.(xml.StartElement); ok {
+			if sect == nil || tt.Name.Local == "headerReference" || tt.Name.Local == "footerReference" ||
+				tt.Name.Local == "titlePg" || tt.Name.Local == "type" {
+				if err = section.readProperty(d, tt); err != nil {
+					return err
+				}
+				continue
+			}
 			switch tt.Name.Local {
 			case "pgSz":
 				var value PgSz
@@ -132,9 +222,7 @@ func (pgsz *PgSz) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			// ignore other attributes now
 		}
 	}
-	// Consume the end element
-	_, err = d.Token()
-	return err
+	return d.Skip()
 }
 
 // UnmarshalXML ...
@@ -182,9 +270,7 @@ func (pgmar *PgMar) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			// ignore other attributes now
 		}
 	}
-	// Consume the end element
-	_, err = d.Token()
-	return err
+	return d.Skip()
 }
 
 // UnmarshalXML ...
@@ -202,9 +288,7 @@ func (cols *Cols) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			// ignore other attributes now
 		}
 	}
-	// Consume the end element
-	_, err = d.Token()
-	return err
+	return d.Skip()
 }
 
 // UnmarshalXML ...
@@ -224,7 +308,5 @@ func (dg *DocGrid) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			// ignore other attributes now
 		}
 	}
-	// Consume the end element
-	_, err = d.Token()
-	return err
+	return d.Skip()
 }

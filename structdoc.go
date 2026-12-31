@@ -61,6 +61,17 @@ type Body struct {
 	file *Docx
 }
 
+func (b *Body) rememberSection(item interface{}, section *sectionXML) {
+	f := b.file
+	if f == nil || &f.Document.Body != b {
+		return
+	}
+	if f.sections == nil {
+		f.sections = make(map[interface{}]*sectionXML)
+	}
+	f.sections[item] = section
+}
+
 // UnmarshalXML ...
 func (b *Body) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 	for {
@@ -77,9 +88,13 @@ func (b *Body) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 			case "p":
 				var value Paragraph
 				value.file = b.file
-				err = d.DecodeElement(&value, &tt)
+				reader := paragraphReader{Paragraph: &value}
+				err = d.DecodeElement(&reader, &tt)
 				if err != nil && !strings.HasPrefix(err.Error(), "expected") {
 					return err
+				}
+				if reader.section != nil {
+					b.rememberSection(&value, reader.section)
 				}
 				b.Items = append(b.Items, &value)
 			case "tbl":
@@ -92,9 +107,13 @@ func (b *Body) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 				b.Items = append(b.Items, &value)
 			case "sectPr":
 				var value SectPr
-				err = d.DecodeElement(&value, &tt)
+				section := sectionXML{final: &value}
+				err = d.DecodeElement(&section, &tt)
 				if err != nil && !strings.HasPrefix(err.Error(), "expected") {
 					return err
+				}
+				if len(section.Refs) != 0 || section.Type != nil || section.TitlePg != nil {
+					b.rememberSection(&value, &section)
 				}
 				b.Items = append(b.Items, &value)
 			default:

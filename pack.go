@@ -51,7 +51,7 @@ func (f *Docx) pack(zipWriter *zip.Writer) (err error) {
 	}
 
 	files["word/_rels/document.xml.rels"] = marshaller{data: &f.docRelation}
-	files["word/document.xml"] = marshaller{data: &f.Document}
+	files["word/document.xml"] = marshaller{data: f.documentForWrite()}
 
 	for _, m := range f.media {
 		files[m.String()] = bytes.NewReader(m.Data)
@@ -70,6 +70,39 @@ func (f *Docx) pack(zipWriter *zip.Writer) (err error) {
 	}
 
 	return
+}
+
+// Restore sections on a temporary copy. Clearing paragraph formatting
+// should not move a later section's headers onto the preceding pages.
+func (f *Docx) documentForWrite() *Document {
+	if len(f.sections) == 0 || f.Document.Body.file != f {
+		return &f.Document
+	}
+	doc := f.Document
+	doc.Body.Items = append([]interface{}(nil), doc.Body.Items...)
+	for i, item := range doc.Body.Items {
+		switch v := item.(type) {
+		case *Paragraph:
+			if section := f.sections[v]; section != nil {
+				doc.Body.Items[i] = struct {
+					XMLName    xml.Name               `xml:"w:p"`
+					Properties paragraphPropertiesXML `xml:"w:pPr"`
+					Children   []interface{}
+				}{
+					Properties: paragraphPropertiesXML{ParagraphProperties: v.Properties, Section: section},
+					Children:   v.Children,
+				}
+			}
+		case *SectPr:
+			if section := f.sections[v]; section != nil {
+				// Keep edits to the public page properties.
+				out := *section
+				out.PgSz, out.PgMar, out.Cols, out.DocGrid = v.PgSz, v.PgMar, v.Cols, v.DocGrid
+				doc.Body.Items[i] = out
+			}
+		}
+	}
+	return &doc
 }
 
 type marshaller struct {
